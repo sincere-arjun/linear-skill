@@ -15,10 +15,9 @@
     "clawd",
     "skill",
     "project-management",
-    "issue-tracking",
+    "issues",
     "secureskills",
-    "verified",
-    "graphql"
+    "verified"
   ],
   "author": "OrionSecureSkills <orion@secureskills.io>",
   "license": "MIT",
@@ -36,7 +35,7 @@
   "secureskills": {
     "verified": true,
     "trustScore": 8.5,
-    "category": "Productivity",
+    "category": "Development",
     "permissions": ["network", "filesystem"],
     "riskLevel": "medium"
   }

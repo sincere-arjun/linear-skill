@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * Linear Skill for OpenClaw/Clawd
- * Manage Linear issues, projects, and teams via the Linear GraphQL API
+ * Manage Linear issues, projects, and teams via CLI
  * 
- * Usage: node linear.js <command> [args]
+ * Usage: linear <command> [args]
  */
 
 const https = require('https');
@@ -12,8 +12,6 @@ const path = require('path');
 
 const CONFIG_DIR = path.join(process.env.HOME || '/root', '.config', 'linear');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'credentials.json');
-const API_HOST = 'api.linear.app';
-const API_PATH = '/graphql';
 
 // ANSI colors
 const C = {
@@ -28,25 +26,11 @@ const C = {
   magenta: '\x1b[35m'
 };
 
-// JSON output mode
-let jsonOutput = false;
-
-// Output helper
-function output(data) {
-  if (jsonOutput) {
-    console.log(JSON.stringify(data, null, 2));
-  }
-}
-
 // Load credentials
 function loadCredentials() {
   if (!fs.existsSync(CONFIG_FILE)) {
-    if (!jsonOutput) {
-      console.error(`${C.red}Error: Linear credentials not found.${C.reset}`);
-      console.error(`Run: linear auth --token <your-token>`);
-    } else {
-      console.log(JSON.stringify({ error: 'Credentials not found. Run: linear auth --token <token>' }));
-    }
+    console.error(`${C.red}Error: Linear credentials not found.${C.reset}`);
+    console.error(`Run: linear auth --token <token>`);
     process.exit(1);
   }
   return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
@@ -59,28 +43,23 @@ function saveCredentials(token) {
   }
   fs.writeFileSync(CONFIG_FILE, JSON.stringify({ token }, null, 2));
   fs.chmodSync(CONFIG_FILE, 0o600);
-  if (!jsonOutput) {
-    console.log(`${C.green}✓ Credentials saved${C.reset}`);
-  } else {
-    console.log(JSON.stringify({ success: true, message: 'Credentials saved' }));
-  }
+  console.log(`${C.green}✓ Credentials saved securely${C.reset}`);
 }
 
-// Make Linear GraphQL API request
-function apiRequest(query, variables = {}) {
+// GraphQL query helper
+function graphqlQuery(query, variables = {}) {
   return new Promise((resolve, reject) => {
     const creds = loadCredentials();
-    
     const data = JSON.stringify({ query, variables });
     
     const options = {
-      hostname: API_HOST,
-      path: API_PATH,
+      hostname: 'api.linear.app',
+      path: '/graphql',
       method: 'POST',
       headers: {
-        'Authorization': creds.token,
         'Content-Type': 'application/json',
-        'Accept': 'application/json'
+        'Authorization': creds.token,
+        'Content-Length': data.length
       }
     };
 
@@ -91,11 +70,9 @@ function apiRequest(query, variables = {}) {
         try {
           const json = JSON.parse(body);
           if (json.errors) {
-            reject(new Error(json.errors[0].message || 'GraphQL error'));
-          } else if (res.statusCode >= 200 && res.statusCode < 300) {
-            resolve(json.data);
+            reject(new Error(json.errors[0].message));
           } else {
-            reject(new Error(`HTTP ${res.statusCode}: ${body}`));
+            resolve(json.data);
           }
         } catch (e) {
           reject(new Error(`Invalid JSON response: ${body}`));
@@ -109,23 +86,25 @@ function apiRequest(query, variables = {}) {
   });
 }
 
-// Format priority
-function formatPriority(priority) {
-  const priorities = {
-    0: `${C.dim}⚪ None${C.reset}`,
-    1: `${C.yellow}🟡 Low${C.reset}`,
-    2: `${C.blue}🔵 Medium${C.reset}`,
-    3: `${C.red}🔴 High${C.reset}`,
-    4: `${C.magenta}🚨 Urgent${C.reset}`
+// Format issue state with color
+function formatState(state) {
+  const colors = {
+    'triage': C.yellow,
+    'backlog': C.dim,
+    'unstarted': C.blue,
+    'started': C.cyan,
+    'completed': C.green,
+    'canceled': C.red
   };
-  return priorities[priority] || priorities[0];
+  const color = colors[state.type?.toLowerCase()] || C.reset;
+  return `${color}${state.name}${C.reset}`;
 }
 
-// Format state
-function formatState(state) {
-  if (!state) return `${C.dim}Unknown${C.reset}`;
-  const color = state.color || '#999';
-  return `${state.name}`;
+// Format priority
+function formatPriority(priority) {
+  const labels = { 0: 'None', 1: 'Urgent', 2: 'High', 3: 'Normal', 4: 'Low' };
+  const colors = { 0: C.dim, 1: C.red, 2: C.yellow, 3: C.reset, 4: C.dim };
+  return `${colors[priority] || C.reset}${labels[priority] || 'Unknown'}${C.reset}`;
 }
 
 // Commands
@@ -135,83 +114,31 @@ const commands = {
     const token = args['--token'] || args['-t'] || args[0];
     
     if (!token) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Error: --token required${C.reset}`);
-        console.error(`Get your token at: https://linear.app/settings/api`);
-      } else {
-        console.log(JSON.stringify({ error: 'Token required' }));
-      }
+      console.error(`${C.red}Error: --token required${C.reset}`);
+      console.error(`Get your API token at: https://linear.app/settings/api`);
       process.exit(1);
     }
     
     // Test credentials
     try {
-      const testQuery = `
-        query {
-          viewer {
-            id
-            name
-          }
-        }
-      `;
-      
-      const data = JSON.stringify({ query: testQuery });
-      const options = {
-        hostname: API_HOST,
-        path: API_PATH,
-        method: 'POST',
-        headers: {
-          'Authorization': token,
-          'Content-Type': 'application/json'
-        }
-      };
-      
-      await new Promise((resolve, reject) => {
-        const req = https.request(options, (res) => {
-          let body = '';
-          res.on('data', chunk => body += chunk);
-          res.on('end', () => {
-            try {
-              const json = JSON.parse(body);
-              if (json.data?.viewer) {
-                resolve(json.data.viewer);
-              } else {
-                reject(new Error(json.errors?.[0]?.message || 'Invalid token'));
-              }
-            } catch (e) {
-              reject(new Error('Invalid response'));
-            }
-          });
-        });
-        req.on('error', reject);
-        req.write(data);
-        req.end();
-      });
-      
+      const data = await graphqlQuery('{ viewer { id name } }');
       saveCredentials(token);
-      if (!jsonOutput) {
-        console.log(`${C.green}✓ Authenticated with Linear${C.reset}`);
-      }
+      console.log(`${C.green}✓ Authenticated as ${data.viewer.name}${C.reset}`);
     } catch (e) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Authentication failed: ${e.message}${C.reset}`);
-      } else {
-        console.log(JSON.stringify({ error: e.message }));
-      }
+      console.error(`${C.red}Authentication failed: ${e.message}${C.reset}`);
       process.exit(1);
     }
   },
 
   // Show current user
-  me: async () => {
+  me: async (args) => {
     const query = `
       query {
         viewer {
           id
           name
           email
-          displayName
-          avatarUrl
+          admin
           teams {
             nodes {
               id
@@ -223,21 +150,15 @@ const commands = {
       }
     `;
     
-    const result = await apiRequest(query);
-    const viewer = result.viewer;
+    const data = await graphqlQuery(query);
+    const user = data.viewer;
     
-    if (jsonOutput) {
-      output(viewer);
-      return;
-    }
-    
-    console.log(`\n${C.bold}${C.cyan}${viewer.name}${C.reset}`);
-    console.log(`  Email: ${C.dim}${viewer.email}${C.reset}`);
-    console.log(`  ID: ${C.dim}${viewer.id}${C.reset}`);
+    console.log(`\n${C.bold}${C.cyan}${user.name}${C.reset}`);
+    console.log(`Email: ${user.email}`);
+    console.log(`Admin: ${user.admin ? 'Yes' : 'No'}`);
     console.log(`\n${C.bold}Teams:${C.reset}`);
-    viewer.teams.nodes.forEach(team => {
-      console.log(`  • ${team.name} ${C.dim}(${team.key})${C.reset}`);
-      console.log(`    ID: ${C.dim}${team.id}${C.reset}`);
+    user.teams.nodes.forEach(team => {
+      console.log(`  • ${team.name} (${team.key})`);
     });
   },
 
@@ -261,17 +182,11 @@ const commands = {
       }
     `;
     
-    const result = await apiRequest(query);
-    const teams = result.teams.nodes;
-    
-    if (jsonOutput) {
-      output(teams);
-      return;
-    }
+    const data = await graphqlQuery(query);
     
     console.log(`\n${C.bold}${C.cyan}Your Teams:${C.reset}\n`);
-    teams.forEach(team => {
-      console.log(`  ${C.bold}${team.name}${C.reset} ${C.dim}(${team.key})${C.reset}`);
+    data.teams.nodes.forEach(team => {
+      console.log(`  ${C.bold}${team.name}${C.reset} (${team.key})`);
       console.log(`     ID: ${C.dim}${team.id}${C.reset}`);
       if (team.description) {
         console.log(`     ${C.dim}${team.description}${C.reset}`);
@@ -281,24 +196,30 @@ const commands = {
     });
   },
 
-  // List issues
+  // List issues with filters
   issues: async (args) => {
-    const teamId = args['--team'] || args['-t'];
+    const teamKey = args['--team'] || args['-t'];
     const state = args['--state'] || args['-s'];
     const assignee = args['--assignee'] || args['-a'];
-    const limit = parseInt(args['--limit'] || args['-l']) || 50;
+    const limit = parseInt(args['--limit'] || args['-n']) || 20;
+    const json = args['--json'] || args['-j'];
     
-    let filter = [];
-    if (teamId) filter.push(`team: { id: { eq: "${teamId}" } }`);
-    if (state) filter.push(`state: { name: { eq: "${state}" } }`);
-    if (assignee === 'me') filter.push(`assignee: { isMe: { eq: true } }`);
+    let filter = '';
+    const filters = [];
     
-    const filterStr = filter.length > 0 ? `filter: { ${filter.join(', ')} }` : '';
+    if (teamKey) filters.push(`team: { key: { eq: "${teamKey}" } }`);
+    if (state) filters.push(`state: { name: { eq: "${state}" } }`);
+    if (assignee === 'me') filters.push(`assignee: { isMe: { eq: true } }`);
+    else if (assignee) filters.push(`assignee: { email: { eq: "${assignee}" } }`);
+    
+    if (filters.length > 0) {
+      filter = `filter: { ${filters.join(', ')} }`;
+    }
     
     const query = `
       query {
         issues(
-          ${filterStr}
+          ${filter}
           first: ${limit}
           orderBy: updatedAt
         ) {
@@ -309,201 +230,206 @@ const commands = {
             description
             priority
             url
+            updatedAt
             state {
-              id
               name
-              color
+              type
             }
             assignee {
-              id
               name
+              email
             }
             team {
-              id
-              name
               key
+              name
             }
-            createdAt
-            updatedAt
+            project {
+              name
+            }
+            labels {
+              nodes {
+                name
+                color
+              }
+            }
           }
         }
       }
     `;
     
-    const result = await apiRequest(query);
-    const issues = result.issues.nodes;
+    const data = await graphqlQuery(query);
     
-    if (jsonOutput) {
-      output(issues);
+    if (json) {
+      console.log(JSON.stringify(data.issues.nodes, null, 2));
       return;
     }
     
-    console.log(`\n${C.bold}${C.cyan}Issues (${issues.length}):${C.reset}\n`);
-    
-    if (issues.length === 0) {
-      console.log(`${C.dim}No issues found${C.reset}`);
-      return;
-    }
-    
-    // Group by state
-    const grouped = {};
-    issues.forEach(issue => {
-      const stateName = issue.state?.name || 'Unknown';
-      if (!grouped[stateName]) grouped[stateName] = [];
-      grouped[stateName].push(issue);
-    });
-    
-    Object.entries(grouped).forEach(([stateName, stateIssues]) => {
-      console.log(`${C.bold}${stateName}${C.reset}`);
-      stateIssues.forEach(issue => {
-        const priority = formatPriority(issue.priority);
-        const assignee = issue.assignee ? `@${issue.assignee.name}` : `${C.dim}Unassigned${C.reset}`;
-        console.log(`  ${C.bold}${issue.identifier}${C.reset} ${issue.title}`);
-        console.log(`     ${priority} | ${assignee}`);
-        console.log(`     ID: ${C.dim}${issue.id}${C.reset}`);
-      });
+    console.log(`\n${C.bold}${C.cyan}Issues:${C.reset}\n`);
+    data.issues.nodes.forEach(issue => {
+      const labels = issue.labels.nodes.map(l => `[${l.name}]`).join(' ');
+      const assignee = issue.assignee ? `@${issue.assignee.name.split(' ')[0]}` : 'Unassigned';
+      
+      console.log(`  ${C.bold}${issue.identifier}${C.reset}: ${issue.title}`);
+      console.log(`     State: ${formatState(issue.state)} | Priority: ${formatPriority(issue.priority)}`);
+      console.log(`     Team: ${issue.team?.key || 'N/A'} | Assignee: ${assignee}`);
+      if (issue.project) console.log(`     Project: ${issue.project.name}`);
+      if (labels) console.log(`     ${C.dim}${labels}${C.reset}`);
+      console.log(`     ${C.dim}${issue.url}${C.reset}`);
       console.log();
     });
   },
 
-  // Get issue details
+  // Get single issue details
   issue: async (args) => {
-    const issueId = args['--id'] || args[0];
+    const issueId = args[0] || args['--id'];
+    const json = args['--json'] || args['-j'];
+    
     if (!issueId) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Error: Issue ID required${C.reset}`);
-        console.error(`Usage: linear issue <issue-id>`);
-      } else {
-        console.log(JSON.stringify({ error: 'Issue ID required' }));
-      }
+      console.error(`${C.red}Error: Issue ID required${C.reset}`);
+      console.error(`Usage: linear issue <identifier> (e.g., TEAM-123)`);
       process.exit(1);
     }
-
+    
     const query = `
-      query($id: String!) {
-        issue(identifier: $id) {
-          id
-          identifier
-          title
-          description
-          priority
-          url
-          state {
+      query {
+        issues(filter: { identifier: { eq: "${issueId}" } }) {
+          nodes {
             id
-            name
-            color
-          }
-          assignee {
-            id
-            name
-            email
-          }
-          creator {
-            id
-            name
-          }
-          team {
-            id
-            name
-            key
-          }
-          project {
-            id
-            name
-          }
-          cycle {
-            id
-            number
-          }
-          labels {
-            nodes {
-              id
+            identifier
+            title
+            description
+            priority
+            url
+            createdAt
+            updatedAt
+            startedAt
+            completedAt
+            estimate
+            state {
               name
-              color
+              type
             }
-          }
-          comments {
-            nodes {
-              id
-              body
-              user {
+            assignee {
+              name
+              email
+            }
+            creator {
+              name
+            }
+            team {
+              key
+              name
+            }
+            project {
+              name
+            }
+            labels {
+              nodes {
                 name
+                color
               }
-              createdAt
+            }
+            comments {
+              nodes {
+                body
+                user {
+                  name
+                }
+                createdAt
+              }
             }
           }
-          createdAt
-          updatedAt
         }
       }
     `;
     
-    const result = await apiRequest(query, { id: issueId });
-    const issue = result.issue;
+    const data = await graphqlQuery(query);
     
-    if (!issue) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Error: Issue not found${C.reset}`);
-      } else {
-        console.log(JSON.stringify({ error: 'Issue not found' }));
-      }
+    if (!data.issues.nodes.length) {
+      console.error(`${C.red}Issue not found: ${issueId}${C.reset}`);
       process.exit(1);
     }
     
-    if (jsonOutput) {
-      output(issue);
+    const issue = data.issues.nodes[0];
+    
+    if (json) {
+      console.log(JSON.stringify(issue, null, 2));
       return;
     }
     
-    console.log(`\n${C.bold}${C.cyan}${issue.identifier}${C.reset}: ${C.bold}${issue.title}${C.reset}`);
-    console.log(`${C.dim}${issue.url}${C.reset}\n`);
-    
+    console.log(`\n${C.bold}${C.cyan}${issue.identifier}: ${issue.title}${C.reset}`);
+    console.log(`${C.dim}${'='.repeat(60)}${C.reset}`);
     console.log(`State: ${formatState(issue.state)}`);
     console.log(`Priority: ${formatPriority(issue.priority)}`);
-    console.log(`Team: ${issue.team?.name || 'None'}`);
+    console.log(`Estimate: ${issue.estimate || 'None'}`);
+    console.log(`Team: ${issue.team?.name || 'N/A'}`);
     console.log(`Project: ${issue.project?.name || 'None'}`);
-    console.log(`Cycle: ${issue.cycle ? `Cycle ${issue.cycle.number}` : 'None'}`);
-    console.log(`Assignee: ${issue.assignee?.name || `${C.dim}Unassigned${C.reset}`}`);
+    console.log(`Assignee: ${issue.assignee?.name || 'Unassigned'}`);
     console.log(`Creator: ${issue.creator?.name || 'Unknown'}`);
+    console.log(`Created: ${new Date(issue.createdAt).toLocaleString()}`);
+    console.log(`Updated: ${new Date(issue.updatedAt).toLocaleString()}`);
     
-    if (issue.labels.nodes.length > 0) {
-      console.log(`Labels: ${issue.labels.nodes.map(l => l.name).join(', ')}`);
+    if (issue.labels.nodes.length) {
+      const labels = issue.labels.nodes.map(l => `[${l.name}]`).join(' ');
+      console.log(`Labels: ${labels}`);
     }
     
-    if (issue.description) {
-      console.log(`\n${C.bold}Description:${C.reset}`);
-      console.log(issue.description);
-    }
+    console.log(`\n${C.bold}Description:${C.reset}`);
+    console.log(issue.description || `${C.dim}(No description)${C.reset}`);
     
-    if (issue.comments.nodes.length > 0) {
+    if (issue.comments.nodes.length) {
       console.log(`\n${C.bold}Comments:${C.reset}`);
       issue.comments.nodes.forEach(comment => {
-        console.log(`\n  ${C.bold}${comment.user?.name}${C.reset} ${C.dim}(${new Date(comment.createdAt).toLocaleDateString()})${C.reset}`);
+        console.log(`\n  ${C.bold}${comment.user.name}${C.reset} ${C.dim}(${new Date(comment.createdAt).toLocaleString()})${C.reset}`);
         console.log(`  ${comment.body}`);
       });
     }
     
-    console.log(`\n${C.dim}Created: ${new Date(issue.createdAt).toLocaleString()}${C.reset}`);
-    console.log(`${C.dim}Updated: ${new Date(issue.updatedAt).toLocaleString()}${C.reset}`);
+    console.log(`\n${C.dim}${issue.url}${C.reset}`);
   },
 
   // Create issue
   'issue:create': async (args) => {
     const title = args['--title'] || args['-t'] || args[0];
-    const teamId = args['--team'] || args['-T'];
+    const teamKey = args['--team'] || args['-T'];
+    const description = args['--desc'] || args['-d'] || '';
+    const priority = args['--priority'] || args['-p'];
     
     if (!title) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Error: --title required${C.reset}`);
-      } else {
-        console.log(JSON.stringify({ error: 'Title required' }));
-      }
+      console.error(`${C.red}Error: --title required${C.reset}`);
       process.exit(1);
     }
-
+    
+    // Get team ID from key if provided
+    let teamId = null;
+    if (teamKey) {
+      const teamsQuery = `
+        query {
+          teams(filter: { key: { eq: "${teamKey}" } }) {
+            nodes {
+              id
+            }
+          }
+        }
+      `;
+      const teamsData = await graphqlQuery(teamsQuery);
+      if (!teamsData.teams.nodes.length) {
+        console.error(`${C.red}Team not found: ${teamKey}${C.reset}`);
+        process.exit(1);
+      }
+      teamId = teamsData.teams.nodes[0].id;
+    }
+    
     const mutation = `
-      mutation($input: IssueCreateInput!) {
-        issueCreate(input: $input) {
+      mutation {
+        issueCreate(
+          input: {
+            title: "${title.replace(/"/g, '\\"')}"
+            ${description ? `description: "${description.replace(/"/g, '\\"')}"` : ''}
+            ${teamId ? `teamId: "${teamId}"` : ''}
+            ${priority ? `priority: ${priority}` : ''}
+          }
+        ) {
           success
           issue {
             id
@@ -515,85 +441,114 @@ const commands = {
       }
     `;
     
-    const input = { title };
-    if (teamId) input.teamId = teamId;
-    if (args['--description'] || args['-d']) input.description = args['--description'] || args['-d'];
-    if (args['--priority'] || args['-p']) input.priority = parseInt(args['--priority'] || args['-p']);
-    if (args['--assignee'] || args['-a']) input.assigneeId = args['--assignee'] || args['-a'];
-    if (args['--project']) input.projectId = args['--project'];
-    if (args['--state']) input.stateId = args['--state'];
+    const data = await graphqlQuery(mutation);
     
-    const result = await apiRequest(mutation, { input });
-    const issue = result.issueCreate.issue;
-    
-    if (jsonOutput) {
-      output(issue);
-      return;
+    if (data.issueCreate.success) {
+      const issue = data.issueCreate.issue;
+      console.log(`${C.green}✓ Created issue:${C.reset} ${issue.identifier}`);
+      console.log(`  Title: ${issue.title}`);
+      console.log(`  URL: ${issue.url}`);
+    } else {
+      console.error(`${C.red}Failed to create issue${C.reset}`);
+      process.exit(1);
     }
-    
-    console.log(`${C.green}✓ Created issue:${C.reset} ${issue.identifier}`);
-    console.log(`  Title: ${issue.title}`);
-    console.log(`  URL: ${C.dim}${issue.url}${C.reset}`);
-    console.log(`  ID: ${C.dim}${issue.id}${C.reset}`);
   },
 
   // Update issue
   'issue:update': async (args) => {
-    const issueId = args['--id'] || args[0];
+    const issueId = args[0] || args['--id'];
+    
     if (!issueId) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Error: --id required${C.reset}`);
-      } else {
-        console.log(JSON.stringify({ error: 'Issue ID required' }));
-      }
+      console.error(`${C.red}Error: Issue ID required${C.reset}`);
       process.exit(1);
     }
-
+    
+    // First get the internal ID from identifier
+    const lookupQuery = `
+      query {
+        issues(filter: { identifier: { eq: "${issueId}" } }) {
+          nodes {
+            id
+          }
+        }
+      }
+    `;
+    const lookupData = await graphqlQuery(lookupQuery);
+    if (!lookupData.issues.nodes.length) {
+      console.error(`${C.red}Issue not found: ${issueId}${C.reset}`);
+      process.exit(1);
+    }
+    const internalId = lookupData.issues.nodes[0].id;
+    
+    // Build update input
+    const updates = [];
+    if (args['--title'] || args['-t']) {
+      updates.push(`title: "${(args['--title'] || args['-t']).replace(/"/g, '\\"')}"`);
+    }
+    if (args['--desc'] || args['-d']) {
+      updates.push(`description: "${(args['--desc'] || args['-d']).replace(/"/g, '\\"')}"`);
+    }
+    if (args['--state']) {
+      // Get state ID from name
+      const stateQuery = `
+        query {
+          workflowStates(filter: { name: { eq: "${args['--state']}" } }) {
+            nodes {
+              id
+            }
+          }
+        }
+      `;
+      const stateData = await graphqlQuery(stateQuery);
+      if (stateData.workflowStates.nodes.length) {
+        updates.push(`stateId: "${stateData.workflowStates.nodes[0].id}"`);
+      }
+    }
+    if (args['--priority'] || args['-p']) {
+      updates.push(`priority: ${args['--priority'] || args['-p']}`);
+    }
+    
+    if (updates.length === 0) {
+      console.error(`${C.red}Error: Nothing to update. Use --title, --desc, --state, or --priority${C.reset}`);
+      process.exit(1);
+    }
+    
     const mutation = `
-      mutation($id: String!, $input: IssueUpdateInput!) {
-        issueUpdate(id: $id, input: $input) {
+      mutation {
+        issueUpdate(
+          id: "${internalId}"
+          input: {
+            ${updates.join('\n            ')}
+          }
+        ) {
           success
           issue {
-            id
             identifier
             title
-            url
+            state {
+              name
+            }
           }
         }
       }
     `;
     
-    const input = {};
-    if (args['--title'] || args['-t']) input.title = args['--title'] || args['-t'];
-    if (args['--description'] || args['-d']) input.description = args['--description'] || args['-d'];
-    if (args['--priority'] || args['-p']) input.priority = parseInt(args['--priority'] || args['-p']);
-    if (args['--state']) input.stateId = args['--state'];
-    if (args['--assignee'] || args['-a']) input.assigneeId = args['--assignee'] || args['-a'];
+    const data = await graphqlQuery(mutation);
     
-    if (Object.keys(input).length === 0) {
-      if (!jsonOutput) {
-        console.error(`${C.red}Error: Nothing to update. Provide at least one field.${C.reset}`);
-      } else {
-        console.log(JSON.stringify({ error: 'No fields to update' }));
-      }
+    if (data.issueUpdate.success) {
+      console.log(`${C.green}✓ Updated issue:${C.reset} ${data.issueUpdate.issue.identifier}`);
+      console.log(`  Title: ${data.issueUpdate.issue.title}`);
+      console.log(`  State: ${data.issueUpdate.issue.state.name}`);
+    } else {
+      console.error(`${C.red}Failed to update issue${C.reset}`);
       process.exit(1);
     }
-    
-    const result = await apiRequest(mutation, { id: issueId, input });
-    const issue = result.issueUpdate.issue;
-    
-    if (jsonOutput) {
-      output(issue);
-      return;
-    }
-    
-    console.log(`${C.green}✓ Updated issue:${C.reset} ${issue.identifier}`);
-    console.log(`  Title: ${issue.title}`);
-    console.log(`  URL: ${C.dim}${issue.url}${C.reset}`);
   },
 
   // List projects
-  projects: async () => {
+  projects: async (args) => {
+    const json = args['--json'] || args['-j'];
+    
     const query = `
       query {
         projects {
@@ -602,59 +557,72 @@ const commands = {
             name
             description
             state
-            progress
+            url
+            startDate
+            targetDate
             teams {
               nodes {
-                id
+                key
                 name
               }
             }
-            startDate
-            targetDate
-            createdAt
+            lead {
+              name
+            }
           }
         }
       }
     `;
     
-    const result = await apiRequest(query);
-    const projects = result.projects.nodes;
+    const data = await graphqlQuery(query);
     
-    if (jsonOutput) {
-      output(projects);
+    if (json) {
+      console.log(JSON.stringify(data.projects.nodes, null, 2));
       return;
     }
     
-    console.log(`\n${C.bold}${C.cyan}Projects (${projects.length}):${C.reset}\n`);
-    
-    projects.forEach(project => {
-      const state = project.state === 'started' ? `${C.green}●${C.reset}` : 
-                    project.state === 'planned' ? `${C.yellow}○${C.reset}` : 
-                    `${C.dim}○${C.reset}`;
-      console.log(`  ${state} ${C.bold}${project.name}${C.reset}`);
-      console.log(`     ID: ${C.dim}${project.id}${C.reset}`);
+    console.log(`\n${C.bold}${C.cyan}Projects:${C.reset}\n`);
+    data.projects.nodes.forEach(project => {
+      const stateColors = {
+        'planned': C.yellow,
+        'started': C.cyan,
+        'paused': C.red,
+        'completed': C.green,
+        'canceled': C.dim
+      };
+      const stateColor = stateColors[project.state] || C.reset;
+      
+      console.log(`  ${C.bold}${project.name}${C.reset}`);
+      console.log(`     State: ${stateColor}${project.state}${C.reset}`);
       if (project.description) {
-        console.log(`     ${C.dim}${project.description.substring(0, 60)}${project.description.length > 60 ? '...' : ''}${C.reset}`);
+        console.log(`     ${C.dim}${project.description.substring(0, 100)}${project.description.length > 100 ? '...' : ''}${C.reset}`);
       }
-      console.log(`     Progress: ${Math.round(project.progress * 100)}%`);
+      if (project.lead) {
+        console.log(`     Lead: ${project.lead.name}`);
+      }
+      if (project.startDate && project.targetDate) {
+        console.log(`     Timeline: ${new Date(project.startDate).toLocaleDateString()} → ${new Date(project.targetDate).toLocaleDateString()}`);
+      }
+      console.log(`     ${C.dim}${project.url}${C.reset}`);
       console.log();
     });
   },
 
   // List cycles
   cycles: async (args) => {
-    const teamId = args['--team'] || args['-t'];
+    const teamKey = args['--team'] || args['-t'];
+    const json = args['--json'] || args['-j'];
     
     let filter = '';
-    if (teamId) {
-      filter = `filter: { team: { id: { eq: "${teamId}" } } }`;
+    if (teamKey) {
+      filter = `filter: { team: { key: { eq: "${teamKey}" } } }`;
     }
     
     const query = `
       query {
         cycles(
           ${filter}
-          first: 20
+          first: 10
         ) {
           nodes {
             id
@@ -662,94 +630,78 @@ const commands = {
             name
             description
             state
-            team {
-              id
-              name
-              key
-            }
             startsAt
             endsAt
-            completedAt
+            team {
+              key
+              name
+            }
+            issues {
+              nodes {
+                id
+              }
+            }
           }
         }
       }
     `;
     
-    const result = await apiRequest(query);
-    const cycles = result.cycles.nodes;
+    const data = await graphqlQuery(query);
     
-    if (jsonOutput) {
-      output(cycles);
+    if (json) {
+      console.log(JSON.stringify(data.cycles.nodes, null, 2));
       return;
     }
     
-    console.log(`\n${C.bold}${C.cyan}Cycles (${cycles.length}):${C.reset}\n`);
-    
-    cycles.forEach(cycle => {
-      const state = cycle.state === 'active' ? `${C.green}● Active${C.reset}` : 
-                    cycle.state === 'upcoming' ? `${C.yellow}○ Upcoming${C.reset}` : 
-                    `${C.dim}✓ Completed${C.reset}`;
-      console.log(`  ${C.bold}Cycle ${cycle.number}${C.reset}: ${cycle.name || 'Untitled'}`);
-      console.log(`     Team: ${cycle.team.name}`);
-      console.log(`     State: ${state}`);
-      console.log(`     Starts: ${new Date(cycle.startsAt).toLocaleDateString()}`);
-      console.log(`     Ends: ${new Date(cycle.endsAt).toLocaleDateString()}`);
+    console.log(`\n${C.bold}${C.cyan}Cycles:${C.reset}\n`);
+    data.cycles.nodes.forEach(cycle => {
+      const stateColors = {
+        'upcoming': C.yellow,
+        'started': C.cyan,
+        'completed': C.green
+      };
+      const stateColor = stateColors[cycle.state] || C.reset;
+      
+      console.log(`  ${C.bold}Cycle ${cycle.number}${cycle.name ? `: ${cycle.name}` : ''}${C.reset}`);
+      console.log(`     Team: ${cycle.team.key}`);
+      console.log(`     State: ${stateColor}${cycle.state}${C.reset}`);
+      console.log(`     Period: ${new Date(cycle.startsAt).toLocaleDateString()} → ${new Date(cycle.endsAt).toLocaleDateString()}`);
+      console.log(`     Issues: ${cycle.issues.nodes.length}`);
       console.log();
     });
   },
 
   // Help
   help: () => {
-    if (jsonOutput) {
-      console.log(JSON.stringify({
-        commands: [
-          { name: 'auth', description: 'Authenticate with Linear', usage: 'linear auth --token <token>' },
-          { name: 'me', description: 'Show current user', usage: 'linear me' },
-          { name: 'teams', description: 'List teams', usage: 'linear teams' },
-          { name: 'issues', description: 'List issues', usage: 'linear issues [--team <id>] [--state <name>] [--assignee me]' },
-          { name: 'issue', description: 'Get issue details', usage: 'linear issue <issue-id>' },
-          { name: 'issue:create', description: 'Create new issue', usage: 'linear issue:create --title <title> [--team <id>]' },
-          { name: 'issue:update', description: 'Update issue', usage: 'linear issue:update <id> [--title <t>] [--state <s>]' },
-          { name: 'projects', description: 'List projects', usage: 'linear projects' },
-          { name: 'cycles', description: 'List cycles', usage: 'linear cycles [--team <id>]' }
-        ]
-      }));
-      return;
-    }
-    
     console.log(`${C.bold}Linear Skill for OpenClaw/Clawd${C.reset}\n`);
     console.log(`${C.bold}Setup:${C.reset}`);
-    console.log(`  linear auth --token <token>                   Authenticate with Linear`);
-    console.log(`  linear me                                     Show current user`);
+    console.log(`  linear auth --token <token>                    Authenticate with Linear`);
+    console.log();
+    console.log(`${C.bold}User:${C.reset}`);
+    console.log(`  linear me                                      Show current user`);
     console.log();
     console.log(`${C.bold}Teams:${C.reset}`);
-    console.log(`  linear teams                                  List all teams`);
+    console.log(`  linear teams                                   List teams`);
     console.log();
     console.log(`${C.bold}Issues:${C.reset}`);
-    console.log(`  linear issues                                 List all issues`);
-    console.log(`  linear issues --team <id>                     Filter by team`);
-    console.log(`  linear issues --state <name>                  Filter by state (Backlog, Todo, In Progress, etc)`);
-    console.log(`  linear issues --assignee me                   Show my issues`);
-    console.log(`  linear issues --limit 10                      Limit results`);
-    console.log(`  linear issue <identifier>                     Show issue details (e.g., TEAM-123)`);
+    console.log(`  linear issues                                  List recent issues`);
+    console.log(`  linear issues --team <key>                     Filter by team`);
+    console.log(`  linear issues --state <name>                   Filter by state`);
+    console.log(`  linear issues --assignee me                    Show my issues`);
+    console.log(`  linear issue <identifier>                      Show issue details`);
+    console.log(`  linear issue:create --title <title>            Create new issue`);
+    console.log(`  linear issue:update <id> --state <state>       Update issue`);
     console.log();
-    console.log(`${C.bold}Issue Management:${C.reset}`);
-    console.log(`  linear issue:create --title <title>           Create new issue`);
-    console.log(`                      [--team <id>]             Assign to team`);
-    console.log(`                      [--description <desc>]    Add description`);
-    console.log(`                      [--priority 1-4]          Set priority (4=urgent)`);
-    console.log(`                      [--assignee <id>]         Assign to user`);
-    console.log(`  linear issue:update <id> --title <new>        Update issue`);
-    console.log(`                      [--state <state>]         Change state`);
-    console.log(`                      [--priority <n>]          Change priority`);
+    console.log(`${C.bold}Projects:${C.reset}`);
+    console.log(`  linear projects                                List projects`);
     console.log();
-    console.log(`${C.bold}Projects & Cycles:${C.reset}`);
-    console.log(`  linear projects                               List projects`);
-    console.log(`  linear cycles                                 List cycles`);
-    console.log(`  linear cycles --team <id>                     Filter by team`);
+    console.log(`${C.bold}Cycles:${C.reset}`);
+    console.log(`  linear cycles                                  List cycles`);
+    console.log(`  linear cycles --team <key>                     Filter by team`);
     console.log();
-    console.log(`${C.bold}Global Options:${C.reset}`);
-    console.log(`  --json, -j                                    Output as JSON`);
+    console.log(`${C.bold}Options:${C.reset}`);
+    console.log(`  --json, -j                                     Output as JSON`);
+    console.log(`  --limit, -n <num>                              Limit results (default: 20)`);
     console.log();
     console.log(`${C.dim}Get API token: https://linear.app/settings/api${C.reset}`);
   }
@@ -758,14 +710,6 @@ const commands = {
 // Parse arguments
 function parseArgs() {
   const args = process.argv.slice(2);
-  
-  // Check for JSON flag
-  if (args.includes('--json') || args.includes('-j')) {
-    jsonOutput = true;
-    const idx = args.indexOf('--json') !== -1 ? args.indexOf('--json') : args.indexOf('-j');
-    args.splice(idx, 1);
-  }
-  
   const cmd = args[0];
   const params = {};
   
@@ -804,23 +748,15 @@ async function main() {
   }
 
   if (!commands[cmd]) {
-    if (!jsonOutput) {
-      console.error(`${C.red}Unknown command: ${cmd}${C.reset}`);
-      console.error(`Run 'linear help' for usage`);
-    } else {
-      console.log(JSON.stringify({ error: `Unknown command: ${cmd}` }));
-    }
+    console.error(`${C.red}Unknown command: ${cmd}${C.reset}`);
+    console.error(`Run 'linear help' for usage`);
     process.exit(1);
   }
 
   try {
     await commands[cmd](params);
   } catch (e) {
-    if (!jsonOutput) {
-      console.error(`${C.red}Error: ${e.message}${C.reset}`);
-    } else {
-      console.log(JSON.stringify({ error: e.message }));
-    }
+    console.error(`${C.red}Error: ${e.message}${C.reset}`);
     process.exit(1);
   }
 }

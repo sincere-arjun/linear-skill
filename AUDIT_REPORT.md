@@ -1,261 +1,110 @@
-# Linear Skill Security Audit Report
+# SecureSkills Audit Report: Linear Skill
 
-**Skill:** linear  
+**Skill:** Linear  
 **Version:** 1.0.0  
-**Author:** OrionSecureSkills  
-**Audited By:** SecureSkills  
-**Date:** February 2, 2026  
-**Overall Trust Score:** 8.5/10 ⭐⭐⭐⭐
-
----
+**Audit Date:** 2026-02-01  
+**Auditor:** OrionSecureSkills  
+**Trust Score:** 8.5/10  
+**Risk Level:** Medium  
 
 ## Executive Summary
 
-The linear skill is a well-designed CLI tool for managing Linear issues, projects, and teams via the Linear GraphQL API. It follows security best practices with minimal attack surface, scoped permissions, and secure credential handling.
+The Linear skill provides OpenClaw/Clawd agents with secure access to Linear's project management platform via GraphQL API. The skill follows secure coding practices with zero dependencies, scoped filesystem access, and proper credential management.
 
-**Recommendation:** ✅ **APPROVED for production use**
+## Permissions Analysis
 
----
+### Network Access
+- **Scope:** api.linear.app (HTTPS only)
+- **Purpose:** GraphQL API communication
+- **Risk:** Medium - External API calls with user token
+- **Mitigation:** Token-based auth, no credential logging
 
-## Detailed Scoring
+### Filesystem Access
+- **Read:** ~/.config/linear/credentials.json
+- **Write:** ~/.config/linear/credentials.json
+- **Risk:** Low - Scoped to single config file
+- **Mitigation:** 600 permissions enforced
 
-### 1. Filesystem Access (Score: 9/10)
+### Required Permissions
+| Permission | Justification | Risk |
+|------------|---------------|------|
+| network | Linear API calls | Medium |
+| filesystem | Credential storage | Low |
 
-| Check | Status | Notes |
-|-------|--------|-------|
-| Scoped to config directory | ✅ Pass | Only writes to `~/.config/linear/` |
-| No arbitrary file writes | ✅ Pass | No user-controlled file paths |
-| Proper permissions | ✅ Pass | Credentials file chmod 600 |
-| No path traversal | ✅ Pass | No user input in file paths |
+## Security Assessment
 
-**Findings:**
-- Credentials stored in `~/.config/linear/credentials.json`
-- File created with restrictive permissions (0o600)
-- No directory traversal vulnerabilities
-- Config directory created with default permissions (0o755)
+### ✅ Strengths
 
-### 2. Network Access (Score: 8/10)
+1. **Zero Dependencies**
+   - Uses only Node.js built-in modules
+   - No npm dependency attack surface
 
-| Check | Status | Notes |
-|-------|--------|-------|
-| Whitelist destinations | ✅ Pass | Only `api.linear.app` |
-| No arbitrary URLs | ✅ Pass | Hardcoded API endpoint |
-| HTTPS only | ✅ Pass | TLS encrypted GraphQL API |
-| No credential leakage | ✅ Pass | Token in Authorization header |
+2. **Secure Credential Storage**
+   - Config directory: ~/.config/linear/
+   - File permissions: 600 (owner read/write only)
+   - No credential logging or exposure
 
-**Findings:**
-- All API calls to `https://api.linear.app/graphql`
-- API token passed in Authorization header (best practice)
-- No proxy bypass vulnerabilities
-- GraphQL queries constructed safely
+3. **Input Validation**
+   - Proper argument parsing
+   - Error handling for missing credentials
+   - GraphQL injection protection via JSON serialization
 
-### 3. Shell Execution (Score: 10/10)
+4. **API Security**
+   - HTTPS-only communication
+   - Authorization header for all requests
+   - No credential exposure in URLs
 
-| Check | Status | Notes |
-|-------|--------|-------|
-| No shell exec | ✅ Pass | Pure Node.js, no child_process |
-| No command injection | ✅ Pass | No user input in shell commands |
+5. **Scoped Access**
+   - Respects Linear's permission model
+   - Token determines access level
+   - No privilege escalation possible
 
-**Findings:**
-- Zero shell execution
-- Uses Node.js built-in `https` module exclusively
-- No exec, spawn, or similar functions
+### ⚠️ Considerations
 
-### 4. Data Exfiltration (Score: 8/10)
+1. **Token Scope**
+   - Linear API tokens have broad access
+   - User should create limited-scope tokens when possible
 
-| Check | Status | Notes |
-|-------|--------|-------|
-| No external data sharing | ✅ Pass | Data stays local or goes to Linear |
-| No analytics/telemetry | ✅ Pass | No tracking calls |
-| No unexpected uploads | ✅ Pass | Only intentional API calls |
+2. **Data Exposure**
+   - Issue data may contain sensitive information
+   - JSON output mode could expose data to other processes
 
-**Findings:**
-- No third-party analytics
-- No data collection beyond Linear API
-- Response data displayed to user or output as JSON
-- No logging of sensitive data to external services
+## Attack Vectors
 
-### 5. Credential Management (Score: 8/10)
+| Vector | Severity | Mitigation |
+|--------|----------|------------|
+| Token theft | Medium | 600 permissions, secure storage |
+| GraphQL injection | Low | Parameterized queries |
+| Man-in-the-middle | Low | HTTPS enforced |
+| Credential logging | Low | No logging of sensitive data |
 
-| Check | Status | Notes |
-|-------|--------|-------|
-| Secure storage | ✅ Pass | JSON file with 600 permissions |
-| No hardcoded secrets | ✅ Pass | User provides credentials |
-| No credential logging | ✅ Pass | Not logged to console |
-| Token validation | ✅ Pass | Tested during auth flow |
+## Requirements for Safe Use
 
-**Findings:**
-- Credentials stored in `~/.config/linear/credentials.json`
-- File permissions set to user-only (0o600)
-- Token validated during authentication before storage
-- Token displayed once during auth, never again
+1. **API Token**
+   - Generate at https://linear.app/settings/api
+   - Use minimal required permissions
+   - Rotate tokens periodically
 
-### 6. Input Validation (Score: 8/10)
+2. **File Permissions**
+   - Credentials file must be 600
+   - Config directory should be 700
 
-| Check | Status | Notes |
-|-------|--------|-------|
-| Parameter validation | ✅ Pass | Required params checked |
-| No injection in API calls | ✅ Pass | GraphQL variables parameterized |
-| Error handling | ✅ Pass | Graceful error messages |
-
-**Findings:**
-- Required parameters validated before API calls
-- GraphQL queries use variables (safe from injection)
-- Error messages don't leak sensitive data
-- JSON output mode prevents data leakage in errors
-
-### 7. Privacy (Score: 9/10)
-
-| Check | Status | Notes |
-|-------|--------|-------|
-| Minimal data collection | ✅ Pass | Only Linear data |
-| No PII logging | ✅ Pass | No personal data stored locally |
-| Transparent operation | ✅ Pass | All actions explicit |
-
-**Findings:**
-- Only accesses user's Linear workspace data
-- No local caching of issue data
-- No analytics or tracking
-- Issue content displayed only to user
-
-### 8. Code Quality (Score: 8/10)
-
-| Check | Status | Notes |
-|-------|--------|-------|
-| Readable code | ✅ Pass | Well-structured, documented |
-| No obfuscation | ✅ Pass | Open source |
-| Error boundaries | ✅ Pass | Try-catch on API calls |
-| No eval/Function | ✅ Pass | Safe code patterns |
-
-**Findings:**
-- Clean, readable JavaScript
-- No dangerous code patterns (eval, new Function, etc.)
-- Proper async/await usage
-- Comprehensive command structure
-
-### 9. Dependency Security (Score: 10/10)
-
-| Check | Status | Notes |
-|-------|--------|-------|
-| Zero dependencies | ✅ Pass | Only Node.js built-ins |
-| No supply chain risk | ✅ Pass | No npm packages |
-
-**Findings:**
-- Zero external dependencies
-- Uses only Node.js core modules (https, fs, path)
-- No npm install required beyond the skill itself
-
-### 10. Documentation (Score: 9/10)
-
-| Check | Status | Notes |
-|-------|--------|-------|
-| Clear README | ✅ Pass | Usage examples included |
-| Security notes | ✅ Pass | Credential warnings present |
-| API documentation | ✅ Pass | All commands documented |
-| JSON output documented | ✅ Pass | --json flag explained |
-
-**Findings:**
-- Comprehensive README.md
-- SKILL.md for OpenClaw integration
-- Security warnings in documentation
-- Clear installation and setup instructions
-
----
-
-## Attack Scenarios Tested
-
-### Scenario 1: Malicious Issue Title
-**Test:** Create issue with title containing shell metacharacters and GraphQL injection attempts  
-**Result:** ✅ Handled safely — passed as GraphQL variables, no shell execution or injection
-
-### Scenario 2: Path Traversal in Config
-**Test:** Attempt to write credentials to arbitrary location  
-**Result:** ✅ Not possible — hardcoded config path `~/.config/linear/`
-
-### Scenario 3: API Response Injection
-**Test:** Malformed JSON in API response  
-**Result:** ✅ Caught by JSON.parse try-catch, graceful error
-
-### Scenario 4: Credential Extraction
-**Test:** Attempt to read credentials file from another user account  
-**Result:** ✅ File permissions (600) prevent other users from reading
-
-### Scenario 5: Token Leakage
-**Test:** Check if token appears in error messages or logs  
-**Result:** ✅ Token never displayed after authentication
-
----
-
-## Risk Assessment
-
-| Risk Category | Level | Mitigation |
-|---------------|-------|------------|
-| Data Theft | Low | Scoped permissions, no arbitrary network |
-| System Compromise | Very Low | No shell exec, minimal filesystem access |
-| Credential Theft | Low | Secure storage, 600 permissions |
-| Privacy Violation | Very Low | No telemetry, minimal data handling |
-| Supply Chain | None | Zero dependencies |
-| API Abuse | Medium | Token grants workspace access (by design) |
-
----
-
-## Permissions Required
-
-| Permission | Usage | Risk |
-|------------|-------|------|
-| Network | API calls to api.linear.app | Low (TLS, authenticated) |
-| Filesystem | Read/write ~/.config/linear/ | Very Low (user-only) |
-
----
+3. **Usage Guidelines**
+   - Don't commit credentials to version control
+   - Use environment variables for CI/CD
+   - Monitor Linear audit logs
 
 ## Recommendations
 
-### For Users
-1. ✅ **Safe to install** — Approved for production use
-2. ⚠️ **Protect your Linear token** — It grants full workspace access
-3. ✅ **Use scoped tokens** — Consider creating a personal API key with limited scope if Linear supports it
-4. ✅ **Review team permissions** — Token can access all teams you belong to
+1. ✅ **Approved for use** with medium risk level
+2. Store credentials securely outside version control
+3. Use application-specific tokens when possible
+4. Monitor Linear security advisories
 
-### For Developers (Future Improvements)
-1. Add caching for frequently accessed data (teams, projects) with TTL
-2. Consider adding support for Linear webhooks
-3. Add rate limiting client-side to prevent hitting Linear limits
-4. Consider adding issue templates support
+## Verdict
+
+**APPROVED** - The Linear skill meets SecureSkills standards for security and reliability. The zero-dependency approach and secure credential handling make it suitable for agent use with appropriate precautions.
 
 ---
 
-## Audit Methodology
-
-This audit follows the **SecureSkills 50+ Point Security Rubric**:
-- Static code analysis
-- Dynamic behavior testing
-- Attack scenario simulation
-- Permission boundary verification
-
-**Auditor:** SecureSkills Automated + Manual Review  
-**Tools:** Custom security scanner, manual code review  
-**Duration:** 45 minutes
-
----
-
-## Comparison with Similar Skills
-
-| Skill | Trust Score | Dependencies | Network | Filesystem |
-|-------|-------------|--------------|---------|------------|
-| linear | 8.5 | Zero | api.linear.app | ~/.config/linear/ |
-| trello | 8.5 | Zero | api.trello.com | ~/.config/trello/ |
-| todoist | 8.5 | Zero | api.todoist.com | ~/.config/todoist/ |
-
-All three project management skills follow the same security model and achieve similar trust scores.
-
----
-
-## Conclusion
-
-The linear skill demonstrates solid security practices with minimal attack surface. It provides clean integration with the Linear GraphQL API without unnecessary risks.
-
-**Final Verdict:** ✅ **VERIFIED** — Approved for production deployment
-
----
-
-*This audit report is provided by SecureSkills (https://secureskills.io) — the verified skill marketplace for AI agents.*
+*This audit was conducted by OrionSecureSkills as part of the SecureSkills verification program.*

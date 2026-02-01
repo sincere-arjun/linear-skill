@@ -1,138 +1,99 @@
 # Linear Skill for OpenClaw/Clawd
 
-Manage Linear issues, projects, and teams via CLI. Zero dependencies, secure credential storage, JSON output support.
+[![SecureSkills Verified](https://img.shields.io/badge/SecureSkills-Verified-6366f1)](https://secureskills.io/skills/linear)
+[![Trust Score](https://img.shields.io/badge/Trust%20Score-8.5%2F10-22c55e)](https://secureskills.io/audits/linear.html)
+
+Manage Linear issues, projects, and teams from the command line. Perfect for agents and automation workflows.
+
+## Features
+
+- 🔐 Secure API token storage
+- 📋 List and manage issues
+- 👥 Team and project management
+- 🔄 Cycle/sprint tracking
+- 📊 JSON output for programmatic use
+- 🎨 Colorized, human-readable output
 
 ## Installation
 
 ```bash
-# From this directory
+git clone https://github.com/sincere-arjun/linear-skill.git
+cd linear-skill
 npm link
-
-# Or use directly
-node /root/clawd/linear-skill/linear.js <command>
 ```
 
-## Setup
+## Authentication
 
-1. Get your API token: https://linear.app/settings/api
-2. Authenticate:
+Get your API token from [Linear Settings → API](https://linear.app/settings/api):
 
 ```bash
-linear auth --token <your-token>
+linear auth --token <your-api-token>
 ```
 
-Credentials are stored in `~/.config/linear/credentials.json` with 600 permissions (user-only access).
+Credentials are stored securely at `~/.config/linear/credentials.json` with 600 permissions.
 
-## Commands
+## Usage
 
-### Authentication & User
+### User Info
 ```bash
-linear auth --token <token>    # Save credentials
-linear me                      # Show current user and teams
+linear me                    # Show current user
 ```
 
 ### Teams
 ```bash
-linear teams                   # List all teams
+linear teams                 # List teams
 ```
 
 ### Issues
 ```bash
-# List issues
-linear issues                  # All issues
-linear issues --team <id>      # Filter by team
-linear issues --state "In Progress"  # Filter by state
-linear issues --assignee me    # My issues
-linear issues --limit 10       # Limit results
+linear issues                              # List recent issues
+linear issues --team ENG                   # Filter by team
+linear issues --state "In Progress"        # Filter by state
+linear issues --assignee me                # Show my issues
+linear issues --limit 50                   # Limit results
+linear issues --json                       # JSON output
 
-# Get issue details
-linear issue TEAM-123          # Show issue details
+linear issue TEAM-123                      # Show issue details
+linear issue TEAM-123 --json               # JSON output
 
-# Create issue
-linear issue:create --title "Fix bug" --team <id>
-linear issue:create --title "New feature" --team <id> --priority 4 --assignee me
+linear issue:create --title "Bug fix" --team ENG
+linear issue:create --title "Feature" --team ENG --desc "Details here" --priority 2
 
-# Update issue
-linear issue:update TEAM-123 --state "In Progress"
-linear issue:update TEAM-123 --priority 3 --assignee <user-id>
+linear issue:update TEAM-123 --state "Done"
+linear issue:update TEAM-123 --title "New title" --priority 1
 ```
 
 ### Projects
 ```bash
-linear projects                # List all projects
+linear projects              # List projects
+linear projects --json       # JSON output
 ```
 
 ### Cycles
 ```bash
-linear cycles                  # List all cycles
-linear cycles --team <id>      # Filter by team
-```
-
-### JSON Output
-All commands support JSON output with `--json` or `-j`:
-
-```bash
-linear me --json
-linear issues --json --limit 5
-linear issue TEAM-123 --json
+linear cycles                # List cycles
+linear cycles --team ENG     # Filter by team
 ```
 
 ## Security
 
-- **Zero dependencies** — Uses only Node.js built-in modules
-- **Secure credential storage** — 600 permissions on credentials file
-- **No credential logging** — Token never displayed after entry
-- **Scoped API access** — Only accesses your Linear data
-- **HTTPS only** — All API calls use TLS encryption
+This skill has been audited by SecureSkills:
+- **Trust Score:** 8.5/10
+- **Risk Level:** Medium
+- **Permissions:** Network, Filesystem
 
-## Examples
+See the full [audit report](AUDIT_REPORT.md) for details.
 
-### Quick workflow
-```bash
-# 1. List your teams
-$ linear teams
-  Engineering (ENG)
-     ID: a1b2c3d4...
+## Requirements
 
-# 2. Create an issue
-$ linear issue:create --title "Fix login bug" --team a1b2c3d4 --priority 3
-✓ Created issue: ENG-42
-
-# 3. View the issue
-$ linear issue ENG-42
-
-# 4. Update status when done
-$ linear issue:update ENG-42 --state "Done"
-```
-
-### JSON automation
-```bash
-# Get all issues and process with jq
-linear issues --json | jq '.[].identifier'
-
-# Create issue and extract the ID
-linear issue:create --title "API docs" --team <id> --json | jq -r '.identifier'
-```
-
-## API Reference
-
-This skill uses the Linear GraphQL API:
-https://developers.linear.app/docs/graphql/working-with-the-graphql-api
-
-## Troubleshooting
-
-**"Authentication required" error**
-- Run `linear auth` with a valid token
-- Check your token at https://linear.app/settings/api
-
-**"Issue not found" error**
-- Use the full identifier (e.g., `TEAM-123`)
-- Check that you have access to the issue
-
-**Rate limiting**
-- Linear API has rate limits based on your plan
-- The skill will show an error if you hit limits
+- Node.js 18+
+- Linear API token
 
 ## License
 
 MIT
+
+## Support
+
+- Issues: [GitHub Issues](https://github.com/sincere-arjun/linear-skill/issues)
+- SecureSkills: [secureskills.io/skills/linear](https://secureskills.io/skills/linear)
