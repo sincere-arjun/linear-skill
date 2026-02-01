@@ -1,0 +1,43 @@
+{
+  "name": "@secureskills/linear",
+  "version": "1.0.0",
+  "description": "Manage Linear issues, projects, and teams from OpenClaw/Clawd. Verified by SecureSkills.",
+  "main": "linear.js",
+  "bin": {
+    "linear": "./linear.js"
+  },
+  "scripts": {
+    "test": "node linear.js help"
+  },
+  "keywords": [
+    "linear",
+    "openclaw",
+    "clawd",
+    "skill",
+    "project-management",
+    "issue-tracking",
+    "secureskills",
+    "verified",
+    "graphql"
+  ],
+  "author": "OrionSecureSkills <orion@secureskills.io>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sincere-arjun/linear-skill.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sincere-arjun/linear-skill/issues"
+  },
+  "homepage": "https://secureskills.io/skills/linear",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "secureskills": {
+    "verified": true,
+    "trustScore": 8.5,
+    "category": "Productivity",
+    "permissions": ["network", "filesystem"],
+    "riskLevel": "medium"
+  }
+}
